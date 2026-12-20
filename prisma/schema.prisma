@@ -1,0 +1,191 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "mysql"
+}
+
+model User {
+  id                     BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  name                   String    @db.VarChar(255)
+  email                  String    @unique @db.VarChar(255)
+  emailVerifiedAt        DateTime? @map("email_verified_at") @db.Timestamp(0)
+  hasEmailAuthentication Boolean   @default(false) @map("has_email_authentication")
+  password               String    @db.VarChar(255) // เก็บแบบ hash เท่านั้น
+  role                   String    @default("reader") @db.VarChar(50) // admin / author / reader (หน่วยที่ 6 RBAC)
+  rememberToken          String?   @map("remember_token") @db.VarChar(100)
+  profilePhoto           String?   @map("profile_photo") @db.VarChar(255)
+  tagline                String?   @db.VarChar(255)
+  bio                    String?   @db.Text
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt              DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  posts    Post[]
+  comments Comment[]
+  likes    Like[]
+  shares   Share[]
+
+  @@map("users")
+}
+
+model Category {
+  id              BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  name            String   @db.VarChar(255)
+  slug            String   @unique @db.VarChar(255)
+  description     String?  @db.Text
+  sort            Int      @default(0)
+  image           String?  @db.VarChar(255)
+  isActive        Boolean  @default(true) @map("is_active")
+  parentId        BigInt?  @map("parent_id") @db.UnsignedBigInt
+  metaTitle       String?  @map("meta_title") @db.VarChar(255)
+  metaDescription String?  @map("meta_description") @db.Text
+  metaKeywords    Json?    @map("meta_keywords") @db.Json
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  // Self-Relation: หมวดหมู่หลัก / หมวดหมู่ย่อย
+  parent   Category?  @relation("CategoryHierarchy", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  children Category[] @relation("CategoryHierarchy")
+
+  posts CategoryPost[]
+
+  @@index([parentId])
+  @@map("categories")
+}
+
+model Post {
+  id              BigInt    @id @default(autoincrement()) @db.UnsignedBigInt
+  title           String    @db.VarChar(255)
+  slug            String    @unique @db.VarChar(255)
+  excerpt         String?   @db.Text
+  content         String    @db.LongText
+  featureImage    String?   @map("feature_image") @db.Text
+  attachments     Json?     @db.Json
+  isFeatured      Boolean   @default(false) @map("is_featured")
+  type            String    @default("post") @db.VarChar(255)
+  status          String    @default("draft") @db.VarChar(255) // draft / published (หน่วยที่ 9)
+  publishedAt     DateTime? @map("published_at") @db.DateTime(0) // ว่างได้ เพราะบทความ draft ยังไม่เผยแพร่
+  authorId        BigInt    @map("author_id") @db.UnsignedBigInt
+  parentId        BigInt?   @map("parent_id") @db.UnsignedBigInt
+  commentStatus   Boolean   @default(true) @map("comment_status")
+  sort            Int       @default(0)
+  viewCount       Int       @default(0) @map("view_count")
+  metaTitle       String?   @map("meta_title") @db.VarChar(255)
+  metaDescription String?   @map("meta_description") @db.Text
+  metaKeywords    Json?     @map("meta_keywords") @db.Json
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  author   User   @relation(fields: [authorId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  parent   Post?  @relation("PostHierarchy", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  children Post[] @relation("PostHierarchy")
+
+  categories CategoryPost[]
+  tags       PostTag[]
+  comments   Comment[]
+  likes      Like[]
+  shares     Share[]
+
+  @@index([authorId])
+  @@index([parentId])
+  @@map("posts")
+}
+
+// ตารางเชื่อม Many-to-Many ระหว่าง Category และ Post
+model CategoryPost {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  categoryId BigInt   @map("category_id") @db.UnsignedBigInt
+  postId     BigInt   @map("post_id") @db.UnsignedBigInt
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  post     Post     @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([categoryId, postId])
+  @@index([postId])
+  @@map("category_posts")
+}
+
+model Tag {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  name      String   @db.VarChar(255)
+  slug      String   @unique @db.VarChar(255) // ใช้กรองบทความที่ /tag/[slug] (หน่วยที่ 8)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  posts PostTag[]
+
+  @@map("tags")
+}
+
+// ตารางเชื่อม Many-to-Many ระหว่าง Post และ Tag
+model PostTag {
+  postId BigInt @map("post_id") @db.UnsignedBigInt
+  tagId  BigInt @map("tag_id") @db.UnsignedBigInt
+
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  tag  Tag  @relation(fields: [tagId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@id([postId, tagId])
+  @@index([tagId])
+  @@map("post_tags")
+}
+
+model Comment {
+  id         BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  postId     BigInt   @map("post_id") @db.UnsignedBigInt
+  userId     BigInt?  @map("user_id") @db.UnsignedBigInt
+  parentId   BigInt?  @map("parent_id") @db.UnsignedBigInt
+  guestName  String?  @map("guest_name") @db.VarChar(255)
+  guestEmail String?  @map("guest_email") @db.VarChar(255)
+  body       String   @db.Text
+  isApproved Boolean  @default(false) @map("is_approved")
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamp(0)
+
+  post    Post      @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user    User?     @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  parent  Comment?  @relation("CommentReplies", fields: [parentId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+  replies Comment[] @relation("CommentReplies")
+
+  @@index([postId])
+  @@index([userId])
+  @@index([parentId])
+  @@map("comments")
+}
+
+model Like {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  userId    BigInt   @map("user_id") @db.UnsignedBigInt
+  postId    BigInt   @map("post_id") @db.UnsignedBigInt
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  post Post @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+
+  @@unique([userId, postId]) // ป้องกันการกดไลค์ซ้ำ (หน่วยที่ 10)
+  @@index([postId])
+  @@map("likes")
+}
+
+model Share {
+  id        BigInt   @id @default(autoincrement()) @db.UnsignedBigInt
+  postId    BigInt   @map("post_id") @db.UnsignedBigInt
+  userId    BigInt?  @map("user_id") @db.UnsignedBigInt
+  platform  String   @db.VarChar(50) // facebook / x / line / copy_link
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamp(0)
+
+  post Post  @relation(fields: [postId], references: [id], onDelete: Cascade, onUpdate: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull, onUpdate: Cascade)
+
+  @@index([postId])
+  @@map("shares")
+}
